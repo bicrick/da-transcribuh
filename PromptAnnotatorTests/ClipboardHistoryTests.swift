@@ -37,6 +37,66 @@ final class ClipboardHistoryTests: XCTestCase {
         XCTAssertEqual(store.items.first?.copyCount, 2)
     }
 
+    func testRecordUseMovesEntryToTopWithoutDuplicate() {
+        for text in ["one", "two", "three", "four"] {
+            _ = store.ingest(
+                kind: .text, source: .pasteboard, text: text,
+                imagePNG: nil, filePaths: nil, fingerprint: ClipboardFingerprint.text(text)
+            )
+        }
+        XCTAssertEqual(store.items.map(\.text), ["four", "three", "two", "one"])
+        let third = store.items[2] // "two", the third row of four
+        let firstCopied = third.firstCopiedAt
+        let used = store.recordUse(third.id)
+
+        XCTAssertEqual(store.items.count, 4)
+        XCTAssertEqual(store.items.map(\.text), ["two", "four", "three", "one"])
+        XCTAssertEqual(store.items.first?.id, third.id)
+        XCTAssertEqual(used?.id, third.id)
+        XCTAssertEqual(store.items.first?.copyCount, 2)
+        XCTAssertEqual(store.items.filter { $0.fingerprint == third.fingerprint }.count, 1)
+        XCTAssertEqual(store.items.first?.firstCopiedAt, firstCopied)
+        XCTAssertEqual(store.items.first?.pinned, false)
+
+        ClipboardHistoryStore.flushPendingWrites()
+        let reloaded = ClipboardHistoryStore(folder: folder)
+        XCTAssertEqual(reloaded.items.map(\.text), ["two", "four", "three", "one"])
+        XCTAssertEqual(reloaded.items.first?.id, third.id)
+        XCTAssertEqual(reloaded.items.first?.copyCount, 2)
+    }
+
+    func testRecordUseKeepsPinnedItemPinnedAndOnPinEdge() {
+        for text in ["a", "b", "c"] {
+            _ = store.ingest(
+                kind: .text, source: .pasteboard, text: text,
+                imagePNG: nil, filePaths: nil, fingerprint: text
+            )
+        }
+        let idA = store.items.first(where: { $0.text == "a" })!.id
+        let idC = store.items.first(where: { $0.text == "c" })!.id
+        store.togglePin(idA)
+        _ = store.recordUse(idC)
+
+        XCTAssertEqual(store.items.count, 3)
+        XCTAssertTrue(store.items.first(where: { $0.id == idA })?.pinned == true)
+        XCTAssertTrue(store.items.first(where: { $0.id == idC })?.pinned == false)
+        let ordered = store.orderedForDisplay(filter: "")
+        XCTAssertEqual(ordered.map(\.text), ["a", "c", "b"])
+        XCTAssertTrue(ordered.first?.pinned == true)
+        XCTAssertEqual(ordered.first(where: { !$0.pinned })?.text, "c")
+    }
+
+    func testRecordUseUnknownIdIsNoOp() {
+        _ = store.ingest(
+            kind: .text, source: .pasteboard, text: "only",
+            imagePNG: nil, filePaths: nil, fingerprint: "only"
+        )
+        XCTAssertNil(store.recordUse(UUID()))
+        XCTAssertEqual(store.items.count, 1)
+        XCTAssertEqual(store.items.first?.text, "only")
+        XCTAssertEqual(store.items.first?.copyCount, 1)
+    }
+
     func testSensitiveTypesAreDetected() {
         let board = NSPasteboard(name: .init("test.clip.\(UUID().uuidString)"))
         board.clearContents()

@@ -177,6 +177,26 @@ final class ClipboardHistoryStore: ObservableObject {
         }
     }
 
+    /// Selecting a history entry writes it back to the pasteboard under
+    /// `beginOwnWrite`, so the watcher will not ingest it again. Call this
+    /// after a successful write so the reused row moves to the most-recent
+    /// position (and will not be evicted). Pin flag is preserved; display
+    /// sort still keeps pinned rows on their pin edge.
+    @discardableResult
+    func recordUse(_ id: UUID) -> ClipboardItem? {
+        guard let existing = items.first(where: { $0.id == id }) else { return nil }
+        let now = Date()
+        var moved = existing
+        moved.lastCopiedAt = now
+        moved.createdAt = now
+        moved.copyCount += 1
+        items.removeAll { $0.id == existing.id }
+        items.insert(moved, at: 0)
+        sortPinnedFirst()
+        persist()
+        return moved
+    }
+
     func togglePin(_ id: UUID) {
         guard let idx = items.firstIndex(where: { $0.id == id }) else { return }
         items[idx].pinned.toggle()

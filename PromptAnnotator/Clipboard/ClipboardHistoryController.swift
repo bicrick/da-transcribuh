@@ -105,6 +105,12 @@ final class ClipboardHistoryController {
             plainOnly: settings.clipboardPasteWithoutFormatting,
             to: .general
         )
+        // Own-write suppress keeps the watcher from ingesting this write, so
+        // promote the existing row here (same fingerprint would otherwise
+        // stay where it was and risk eviction).
+        if wrote {
+            store.recordUse(item.id)
+        }
 
         guard shouldPaste, wrote else { return wrote }
         if item.isLinkedSession, let png = store.imagePNGData(for: item) {
